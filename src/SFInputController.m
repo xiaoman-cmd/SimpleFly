@@ -437,6 +437,29 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
     NSTimeInterval _dictWarnAt;             /* 上次弹「缺码表」提示的时间（节流用） */
 }
 
+/* 只清本地状态，不向 IMK client 回写 marked text。
+ * deactivateServer / inputControllerWillClose 可能发生在 client 已经失效之后，
+ * 这两条路径不能复用普通的 discardComposition:。 */
+- (void)resetSessionWithoutClient
+{
+    [_code setString:@""];
+    _cands = @[];
+    _sel = 0;
+    _mode = SFPickNone;
+    _composing = NO;
+    _shiftDown = NO;
+    _shiftCombo = NO;
+    _missCandidate = nil;
+    _pendingMiss = nil;
+    [_panel hide];
+}
+
+- (void)removeAppearanceObserver
+{
+    [[NSDistributedNotificationCenter defaultCenter]
+        removeObserver:self name:@"AppleInterfaceThemeChangedNotification" object:nil];
+}
+
 - (id)initWithServer:(IMKServer *)server delegate:(id)delegate client:(id)inputClient
 {
     if ((self = [super initWithServer:server delegate:delegate client:inputClient])) {
@@ -556,6 +579,12 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
 
     NSInteger m = [d integerForKey:@"MaxCandidates"];
     _maxCands   = (m >= 1 && m <= SF_MAX_CANDS) ? (NSUInteger)m : (NSUInteger)SF_MAX_CANDS;
+}
+
+- (void)dealloc
+{
+    [self removeAppearanceObserver];
+    [_panel hide];
 }
 
 #pragma mark 事件接收方式
@@ -2675,12 +2704,12 @@ SF_THEME_ACTION(luna)
 - (void)activateServer:(id)sender
 {
     [super activateServer:sender];
-    [self discardComposition:sender];
+    [self resetSessionWithoutClient];
 }
 
 - (void)deactivateServer:(id)sender
 {
-    [self discardComposition:sender];
+    [self resetSessionWithoutClient];
     [super deactivateServer:sender];
 }
 
@@ -2692,9 +2721,8 @@ SF_THEME_ACTION(luna)
 
 - (void)inputControllerWillClose
 {
-    [_panel hide];
-    _cands = @[];
-    [_code setString:@""];
+    [self resetSessionWithoutClient];
+    [self removeAppearanceObserver];
     /* 自定义短语表是 C 结构、归 ARC 不管，得自己收 */
     if (_phraseBook) { sf_phrase_free(_phraseBook); _phraseBook = NULL; }
     /* 重码记忆同理。每次上屏时已同步 flush 过，这里大概率没有脏数据，
@@ -2705,6 +2733,7 @@ SF_THEME_ACTION(luna)
         sf_freq_free(_freq);
         _freq = NULL;
     }
+    [super inputControllerWillClose];
 }
 
 @end
