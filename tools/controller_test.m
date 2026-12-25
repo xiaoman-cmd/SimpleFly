@@ -33,6 +33,7 @@
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender;
 - (id)composedString:(id)sender;
 - (void)setupState;      /* 定义在 .m 里，initWithServer: 之后会调它 */
+- (void)resetSessionWithoutClient; /* 生命周期停用/关闭用的本地清理 */
 - (NSMenu *)menu;        /* 状态栏菜单（IMK informal，覆盖实现） */
 - (NSDictionary<NSString *, NSString *> *)webdavConfig;   /* 合并 conf + defaults */
 - (void)openWebDAVConfig:(id)sender;                      /* 「网盘配置」实现 */
@@ -284,6 +285,8 @@ static NSString *Cand(const char *code, int idx)
 
 #pragma mark - 新功能的辅助
 
+static SFCandidatePanel *Panel(void);
+
 /* 当前候选（SFCandidate 数组） */
 static NSArray *Cands(void) { return (NSArray *)ObjIvar(gCtl, "_cands"); }
 
@@ -393,6 +396,33 @@ static void test_composition(void)
      * 这是 IMK/TIM 的标准语义（所有输入法都依赖它）。所以这里断言的是 composedString
      * 已经为空，而不是 lastComposed 被刷新过。 */
     CHECK([(NSString *)[gCtl composedString:nil] length] == 0, "上屏后 composedString 为空");
+}
+
+static void test_lifecycle_reset(void)
+{
+    puts("\n== 生命周期：停用清理不触碰 client ==");
+    NSString *code = FindCode(1);
+    CHECK(code.length > 0, "码表里找到可测编码（%s）", CStr(code));
+    if (code.length == 0) return;
+
+    Fresh();
+    TypeString(code.UTF8String);
+    CHECK([ObjIvar(gCtl, "_code") length] > 0, "停用前确实有编码缓冲");
+    CHECK(BoolIvar(gCtl, "_composing") == YES, "停用前确实处于组字态");
+    NSUInteger updates = gCtl.compositionUpdates;
+
+    [gCtl resetSessionWithoutClient];
+    CHECK([ObjIvar(gCtl, "_code") length] == 0, "停用清理后编码缓冲为空");
+    CHECK(CandsCount() == 0, "停用清理后候选为空");
+    CHECK(BoolIvar(gCtl, "_composing") == NO, "停用清理后组字态关闭");
+    CHECK([Panel() isVisible] == NO, "停用清理后候选窗隐藏");
+    CHECK(gCtl.compositionUpdates == updates,
+          "停用清理不向失效 client 更新 marked text");
+
+    /* 生命周期回调可能重复到达，清理必须幂等。 */
+    [gCtl resetSessionWithoutClient];
+    CHECK([ObjIvar(gCtl, "_code") length] == 0 && CandsCount() == 0,
+          "重复停用清理仍保持干净状态");
 }
 
 static void test_select(void)
@@ -2282,6 +2312,7 @@ int main(int argc, char **argv)
         SaveDefaults();
 
         test_composition();
+        test_lifecycle_reset();
         test_select();
         test_backspace_escape();
         test_autocommit();
