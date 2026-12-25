@@ -173,6 +173,10 @@ else
 fi
 
 # ---- 免登刷新：重注册并启用输入法 ----
+# 先重置 IMK 宿主：换掉 bundle 后宿主可能仍认为旧服务器在跑，新服务器拉不起来、
+# 输入法在菜单栏变灰。光 TISRegisterInputSource 碰不到这一层。kill 后 launchd 自动重生。
+pkill -x imklaunchagent 2>/dev/null || killall imklaunchagent 2>/dev/null || true
+sleep 2
 if [ -d "$DEST" ]; then
   TISREG=""
   if [ -x "$DEST/Contents/Resources/tis_register" ]; then

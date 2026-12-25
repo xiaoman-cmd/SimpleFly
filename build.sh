@@ -55,7 +55,7 @@ build_app() {
 
   echo "==> 编译（ObjC + C，ARC）"
   clang -fobjc-arc "${CFLAGS[@]}" \
-        -framework Cocoa -framework InputMethodKit \
+        -framework Cocoa -framework InputMethodKit -lsqlite3 \
         "$ROOT"/src/*.m "$ROOT"/src/*.c \
         -o "$APP/Contents/MacOS/SimpleFly"
 
@@ -64,7 +64,7 @@ build_app() {
 
   # 图标。三个产出，用途完全不同：
   #
-  #   SimpleFly.pdf   22x16 pt 矢量 PDF —— **菜单栏图标**。
+  #   SimpleFlySeal.pdf   22x16 pt 矢量 PDF —— **菜单栏图标**。
   #     Info.plist 里顶层 tsInputMethodIconFileKey + 两个 mode 级 key
   #     （tsInputModeMenuIconFileKey / tsInputModeAlternateMenuIconFileKey）都指向它。
   #     为什么必须是 22x16：系统拿 **PDF 页面尺寸**当图标的逻辑尺寸用，而 macOS 菜单栏里
@@ -74,12 +74,15 @@ build_app() {
   #     而且它会被**当模板图渲染**（系统只看 alpha、自己涂成单色），所以底板必须配
   #     **挖空**的字形；实心白字会被涂成一整块纯黑方块，字全没了。详见 tools/make_icon.m 头部。
   #
-  #   SimpleFly.tiff  16x16@72dpi + 32x32 双帧 TIFF —— **设置列表的图标**，
+  #   SimpleFlySeal.tiff  16x16@72dpi + 32x32 双帧 TIFF —— **设置列表的图标**，
   #     只给 tsInputModePaletteIconFileKey 用。0.5.0 及以前的 22x16pt PDF 在 macOS 26 的
   #     「系统设置 › 键盘 › 输入法」列表不被采用（实测回退 .icns 的 16x16 表示，
   #     徽标只有 26x26 px）；解剖 SCIM.app 的 pinyin.tiff 得到 Apple 自家规格
   #     （双帧 TIFF、黑墨挖空底板），同一列表里「拼」徽标即此格式、显示正常。
   #     **别顺手把它也给菜单栏 key 用** —— 那会让菜单栏图标退回 16x16 的窄版。
+  #
+  #   ⚠️ 图标文件名带题字（Seal = 小篆「飛」）：**TIS 按文件路径缓存图标**，同路径改内容
+  #     不生效（要注销重登）；换字形时同时换文件名，系统才会当场重新读图（0.8.2 起）。
   #
   #   SimpleFly.icns  macOS 应用图标 —— Finder / 系统设置里那个方块。
   #     **同样必须挖空**（0.4.1 修）：系统设置的输入源列表、输入法切换菜单都会把
@@ -87,9 +90,9 @@ build_app() {
   #     Info.plist 用 CFBundleIconFile + CFBundleIconName 指向它。
   #
   # （TIS 把「每个 input mode 要有图标」列在必需项里，缺了可能静默不注册 —— Apple TN2128。）
-  ICON="$ROOT/resources/SimpleFly.pdf"
+  ICON="$ROOT/resources/SimpleFlySeal.pdf"
   ICNS="$ROOT/resources/SimpleFly.icns"
-  TIFF="$ROOT/resources/SimpleFly.tiff"
+  TIFF="$ROOT/resources/SimpleFlySeal.tiff"
   if [ ! -f "$ICON" ] || [ ! -f "$ICNS" ] || [ ! -f "$TIFF" ] || \
      [ "$ROOT/tools/make_icon.m" -nt "$ICON" ] || [ "$ROOT/tools/make_icon.m" -nt "$TIFF" ]; then
     echo "    生成图标（22x16 pt PDF + 16/32 双帧 TIFF + icns）"
@@ -98,9 +101,9 @@ build_app() {
           "$ROOT/tools/make_icon.m" -o "$ROOT/build/make_icon"
     "$ROOT/build/make_icon" -o "$ICON" --icns "$ICNS" --tiff "$TIFF" | sed 's/^/      /'
   fi
-  cp "$ICON" "$APP/Contents/Resources/SimpleFly.pdf"
+  cp "$ICON" "$APP/Contents/Resources/SimpleFlySeal.pdf"
   cp "$ICNS" "$APP/Contents/Resources/SimpleFly.icns"
-  cp "$TIFF" "$APP/Contents/Resources/SimpleFly.tiff"
+  cp "$TIFF" "$APP/Contents/Resources/SimpleFlySeal.tiff"
 
   # 本地化显示名：输入法菜单里显示的名字来自各 lproj 的 InfoPlist.strings
   for LP in "$ROOT"/resources/*.lproj; do
@@ -228,9 +231,10 @@ run_tests() {
   clang -fobjc-arc "${CFLAGS[@]}" -I "$ROOT/src" \
         -framework Cocoa -framework InputMethodKit \
         "$ROOT/src/SFInputController.m" "$ROOT/src/SFCandidatePanel.m" \
-        "$ROOT/src/SFCandidateTheme.m" \
+        "$ROOT/src/SFCandidateTheme.m" "$ROOT/src/SFPinyinDictionary.m" "$ROOT/src/SFQuickPanel.m" \
         "$ROOT/src/engine.c" "$ROOT/src/punctuation.c" \
         "$ROOT/src/pinyin.c" "$ROOT/src/phrase.c" "$ROOT/src/freq.c" "$ROOT/src/s2t.c" \
+        -lsqlite3 \
         "$ROOT/tools/controller_test.m" -o "$ROOT/build/controller_test"
   # 测试二进制从自己旁边读码表（SFSharedEngine 找不到 bundle 资源时的兜底路径）。
   # 缺码表时必须把上一次残留的旧表删掉 —— 留着会让 controller_test 以为有表，
@@ -271,11 +275,11 @@ case "${1:-}" in
     clang -fobjc-arc "${CFLAGS[@]}" \
           -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO \
           "$ROOT/tools/make_icon.m" -o "$ROOT/build/make_icon"
-    "$ROOT/build/make_icon" -o "$ROOT/resources/SimpleFly.pdf" \
+    "$ROOT/build/make_icon" -o "$ROOT/resources/SimpleFlySeal.pdf" \
                             --icns "$ROOT/resources/SimpleFly.icns" \
-                            --tiff "$ROOT/resources/SimpleFly.tiff"
+                            --tiff "$ROOT/resources/SimpleFlySeal.tiff"
     echo
-    echo "想先看效果：build/tile <输出.png> resources/SimpleFly.pdf:标题"
+    echo "想先看效果：build/tile <输出.png> resources/SimpleFlySeal.pdf:标题"
     ;;
   --symbols|symbols)
     # 从码表抽出「非汉字」内容，生成 docs/符号速查.md。

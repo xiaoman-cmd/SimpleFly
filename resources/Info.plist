@@ -39,7 +39,7 @@
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hans</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
-				<string>SimpleFly.pdf</string>
+				<string>SimpleFlySeal.pdf</string>
 				<key>tsInputModeCharacterRepertoireKey</key>
 				<array>
 					<string>Hans</string>
@@ -49,9 +49,9 @@
 				<key>tsInputModeIsVisibleKey</key>
 				<true/>
 				<key>tsInputModeMenuIconFileKey</key>
-				<string>SimpleFly.pdf</string>
+				<string>SimpleFlySeal.pdf</string>
 				<key>tsInputModePaletteIconFileKey</key>
-				<string>SimpleFly.tiff</string>
+				<string>SimpleFlySeal.tiff</string>
 				<key>tsInputModePrimaryInScriptKey</key>
 				<true/>
 				<key>tsInputModeScriptKey</key>
@@ -78,6 +78,6 @@
 	<key>TISIntendedLanguage</key>
 	<string>zh-Hans</string>
 	<key>tsInputMethodIconFileKey</key>
-	<string>SimpleFly.pdf</string>
+	<string>SimpleFlySeal.pdf</string>
 </dict>
 </plist>
