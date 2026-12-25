@@ -1,6 +1,8 @@
 #import "SFInputController.h"
 #import "SFCandidatePanel.h"
 #import "SFCandidateTheme.h"
+#import "SFPinyinDictionary.h"
+#import "SFQuickPanel.h"
 
 #include "engine.h"
 #include "punctuation.h"
@@ -54,6 +56,9 @@ static BOOL SFSystemIsDark(void)
 - (void)menuPickTheme:(id)sender;
 - (NSMenu *)themePickerMenu;
 - (void)popUpThemeMenu;
+@end
+
+@interface SimpleFlyInputController () <SFQuickPanelDelegate>
 @end
 
 /* ============================================================================ *
@@ -410,6 +415,8 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
     SFFreq *_freq;                          /* 重码记忆：编码 → 上次选中的词条（freq.c） */
 
     SFCandidatePanel *_panel;
+    SFQuickPanel *_quickPanel;
+    id _lastClient;
     BOOL _autoCommit4;
     BOOL _completion;
     BOOL _inlinePreedit;
@@ -527,6 +534,10 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
                             * 即时生效，不用重启输入法。 */
                            @"CodeHint":         @NO }];
 
+    [d registerDefaults:@{@"FloatingToolbarEnabled": @NO}];
+    _quickPanel = [[SFQuickPanel alloc] initWithDelegate:self];
+    [_quickPanel setToolbarVisible:[d boolForKey:@"FloatingToolbarEnabled"]];
+
     _autoCommit4     = [d boolForKey:@"AutoCommit4"];
     _completion      = [d boolForKey:@"EnableCompletion"];
     _inlinePreedit   = [d boolForKey:@"InlinePreedit"];
@@ -541,6 +552,8 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
     _freqMemory      = [d boolForKey:@"FreqMemory"];
     _logMisses       = [d boolForKey:@"LogMisses"];
     _outputTrad      = [d boolForKey:@"OutputTrad"];
+    [_quickPanel updateToolbarAscii:_asciiMode punctuation:_punctAscii fullShape:_fullShape
+                               trad:_outputTrad codeHint:[d boolForKey:@"CodeHint"]];
 
     /* 主题名可能是用户手写的（defaults write），不在内置列表里就退回 metro，
      * 免得面板拿到无配色对象而崩在绘制里。老版本的 aqua / google 走的也是这条回退。 */
@@ -604,6 +617,7 @@ typedef NS_ENUM(NSInteger, SFPickMode) {
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender
 {
+    if (sender) _lastClient = sender;
     switch (event.type) {
         case NSEventTypeFlagsChanged:
             [self handleFlagsChanged:event client:sender];
@@ -865,18 +879,36 @@ static NSScreen *SFScreenForRect(NSRect r)
     return list;
 }
 
-/* 候选后面那条附注：该字的完整音形码，并在音码（2 位）与形码之间插一个中点，
- * 一眼能看出「前两位是音、后面是形」——这正是「编码拆分」要传达的东西。
- * 多字词条没有这种 2+2 结构（词组编码是按字取码拼的），原样显示。 */
+/* 候选后面那条附注：单字显示完整音形码，并在音码（2 位）与形码之间插中点。
+ * 多字词条若没有词条级编码（例如来自拼音词库的词），逐字显示各字的音形码。 */
 - (NSString *)noteForText:(NSString *)text
 {
     const char *c = sf_engine_code_for_text(SFSharedEngine(), text.UTF8String);
-    if (!c) return nil;
-    NSString *code = [NSString stringWithUTF8String:c];
-    if (text.length == 1 && code.length > 2)
-        return [NSString stringWithFormat:@"%@·%@",
-                [code substringToIndex:2], [code substringFromIndex:2]];
-    return code;
+    if (c) {
+        NSString *code = [NSString stringWithUTF8String:c];
+        if (text.length == 1 && code.length > 2)
+            return [NSString stringWithFormat:@"%@·%@",
+                    [code substringToIndex:2], [code substringFromIndex:2]];
+        return code;
+    }
+
+    NSMutableArray<NSString *> *codes = [NSMutableArray array];
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationByComposedCharacterSequences
+                          usingBlock:^(NSString *character, __unused NSRange range,
+                                       __unused NSRange enclosingRange, __unused BOOL *stop) {
+        const char *charCode = sf_engine_code_for_text(SFSharedEngine(), character.UTF8String);
+        if (!charCode) {
+            [codes addObject:@"?"];
+            return;
+        }
+        NSString *part = [NSString stringWithUTF8String:charCode];
+        if (part.length > 2)
+            part = [NSString stringWithFormat:@"%@·%@",
+                    [part substringToIndex:2], [part substringFromIndex:2]];
+        [codes addObject:part];
+    }];
+    return codes.count > 0 ? [codes componentsJoinedByString:@" "] : nil;
 }
 
 /* 选中文字 → 查编码（Ctrl+Shift+/，0.5.3）。解决「想打这个字但不会拆」的另一半：
@@ -1533,6 +1565,19 @@ static NSMenu *SFShortcutMenu(void)
                                            keyEquivalent:@""];
     upd.target = self;
     [m addItem:upd];
+    NSMenuItem *settings = [[NSMenuItem alloc] initWithTitle:@"SimpleFly 设置…"
+                                                      action:@selector(menuOpenSettings:)
+                                               keyEquivalent:@","];
+    settings.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagOption;
+    settings.target = self;
+    [m addItem:settings];
+    BOOL toolbarOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"FloatingToolbarEnabled"];
+    NSMenuItem *toolbar = [[NSMenuItem alloc] initWithTitle:@"显示悬浮工具栏"
+                                                     action:@selector(menuToggleFloatingToolbar:)
+                                              keyEquivalent:@""];
+    toolbar.target = self;
+    toolbar.state = toolbarOn ? NSControlStateValueOn : NSControlStateValueOff;
+    [m addItem:toolbar];
     [m addItem:[NSMenuItem separatorItem]];
 
     /* 候选窗底部编码提示：标题只带当前状态（开 / 关），点击翻转（等价 Ctrl+Shift+H）。
@@ -1675,6 +1720,80 @@ static NSMenu *SFShortcutMenu(void)
     id client = [sender isKindOfClass:[NSDictionary class]]
                 ? ((NSDictionary *)sender)[kIMKCommandClientName] : sender;
     [self toggleCodeHint:client ?: sender];
+}
+
+- (void)menuOpenSettings:(id)sender
+{
+    (void)sender;
+    [_quickPanel showSettings];
+}
+
+- (void)menuToggleFloatingToolbar:(id)sender
+{
+    (void)sender;
+    BOOL visible = ![_quickPanel isToolbarVisible];
+    [[NSUserDefaults standardUserDefaults] setBool:visible forKey:@"FloatingToolbarEnabled"];
+    [_quickPanel setToolbarVisible:visible];
+}
+
+- (void)quickPanelToggleAscii:(id)sender
+{
+    (void)sender;
+    [self toggleAsciiMode:_lastClient ?: self];
+}
+
+- (void)quickPanelTogglePunctuation:(id)sender
+{
+    (void)sender;
+    [self togglePunctAscii:_lastClient ?: self];
+}
+
+- (void)quickPanelToggleFullShape:(id)sender
+{
+    (void)sender;
+    [self toggleFullShape:_lastClient ?: self];
+}
+
+- (void)quickPanelToggleTrad:(id)sender
+{
+    (void)sender;
+    [self toggleOutputTrad:_lastClient ?: self];
+}
+
+- (void)quickPanelToggleCodeHint:(id)sender
+{
+    (void)sender;
+    [self toggleCodeHint:_lastClient ?: self];
+}
+
+- (void)quickPanelOpenSettings:(id)sender
+{
+    (void)sender;
+    [_quickPanel showSettings];
+}
+
+- (void)quickPanelSettingsChanged
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    _autoCommit4 = [d boolForKey:@"AutoCommit4"];
+    _completion = [d boolForKey:@"EnableCompletion"];
+    _outputTrad = [d boolForKey:@"OutputTrad"];
+    _punctAscii = [d boolForKey:@"PunctAscii"];
+    _fullShape = [d boolForKey:@"FullShape"];
+    _freqMemory = [d boolForKey:@"FreqMemory"];
+    _reverseAutoExit = [d boolForKey:@"ReverseModeAutoExit"];
+    _themeAuto = [d boolForKey:@"ThemeAuto"];
+    if (_themeAuto) [self applyAutoTheme];
+    else {
+        NSString *name = [d stringForKey:@"Theme"];
+        if ([[SFCandidateTheme allThemeNames] containsObject:name]) {
+            _themeName = name;
+            _panel.theme = [SFCandidateTheme themeNamed:name];
+        }
+    }
+    [_quickPanel setToolbarVisible:[d boolForKey:@"FloatingToolbarEnabled"]];
+    [_quickPanel updateToolbarAscii:_asciiMode punctuation:_punctAscii fullShape:_fullShape
+                               trad:_outputTrad codeHint:[d boolForKey:@"CodeHint"]];
 }
 
 - (void)menuWebDAVSyncUp:(id)sender
@@ -1844,6 +1963,13 @@ SF_THEME_ACTION(luna)
 {
     NSMutableArray<SFCandidate *> *list = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
+
+    /* 全拼词库先按读音给候选；命中后仍复用音形码表显示编码。 */
+    for (NSString *text in SFPinyinDictionaryLookup(_code, SF_PREFIX_MAX)) {
+        if ([seen containsObject:text]) continue;
+        [seen addObject:text];
+        [list addObject:[SFCandidate text:text note:[self noteForText:text]]];
+    }
 
     char dbl[3] = {0};
     BOOL hasDbl = (sf_pinyin_to_double(_code.UTF8String, dbl) == 2);
@@ -2119,11 +2245,15 @@ SF_THEME_ACTION(luna)
 
 - (void)showHUD:(NSString *)text accent:(BOOL)accent seconds:(NSTimeInterval)secs client:(id)sender
 {
+    [_quickPanel updateToolbarAscii:_asciiMode punctuation:_punctAscii fullShape:_fullShape
+                               trad:_outputTrad codeHint:[[NSUserDefaults standardUserDefaults] boolForKey:@"CodeHint"]];
     [_panel showHUD:text accent:accent seconds:secs atTopLeft:[self candidateTopLeftWithClient:sender]];
 }
 
 - (void)showHUD:(NSString *)text accent:(BOOL)accent client:(id)sender
 {
+    [_quickPanel updateToolbarAscii:_asciiMode punctuation:_punctAscii fullShape:_fullShape
+                               trad:_outputTrad codeHint:[[NSUserDefaults standardUserDefaults] boolForKey:@"CodeHint"]];
     [_panel showHUD:text accent:accent atTopLeft:[self candidateTopLeftWithClient:sender]];
 }
 

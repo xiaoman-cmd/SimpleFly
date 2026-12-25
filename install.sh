@@ -82,6 +82,9 @@ if [ -d "$DEST" ]; then
   OLD_VER=$(plutil -extract CFBundleShortVersionString raw "$DEST/Contents/Info.plist" 2>/dev/null || echo "unknown")
   OLD_BLD=$(plutil -extract CFBundleVersion raw "$DEST/Contents/Info.plist" 2>/dev/null || echo "0")
   OLD_BAK="$BAK_DIR/SimpleFly-$OLD_VER-$OLD_BLD.app.bak"
+  if [ -e "$OLD_BAK" ]; then
+    OLD_BAK="$BAK_DIR/SimpleFly-$OLD_VER-$OLD_BLD-$(date +%Y%m%d-%H%M%S).app.bak"
+  fi
   mv "$DEST" "$OLD_BAK"
   echo "    旧版已备份：$OLD_BAK"
 fi
@@ -109,11 +112,37 @@ else
 fi
 echo
 
+# 免登刷新：重启 IMK 宿主 + 重注册启用，避免「装完仍灰色、切不过去」。
+# 背景（0.8.x 实测踩坑）：换掉 bundle 后，imklaunchagent（登录时启动的 IMK 宿主）
+# 仍可能认为旧 SimpleFly 服务器在跑，于是新服务器拉不起来、菜单栏把输入法标灰。
+# 光 TISRegisterInputSource / TISEnableInputSource 碰不到这一层 —— 它们只改 TIS 数据库，
+# 不重置 IMK 宿主的服务器生命周期视图。必须让 IMK 宿主重置：kill 后 launchd 自动重生。
+echo "==> 免登刷新（重启 IMK 宿主 + 重注册启用）"
+if pkill -x imklaunchagent 2>/dev/null || killall imklaunchagent 2>/dev/null; then
+  echo "    已重启 IMK 宿主（launchd 会自动重生）"
+else
+  echo "    ⚠ 未能重启 IMK 宿主（可能无权限），稍后若仍灰色需注销重登"
+fi
+sleep 2
+if pgrep -x imklaunchagent >/dev/null; then
+  echo "    IMK 宿主已重生  ✓"
+else
+  echo "    ⚠ IMK 宿主未自动重生，请注销重登一次"
+fi
+
+# 编译并用 tis_register 重注册+启用（让 TIS 列表与运行时都认它）
+clang -O2 -isysroot "$(xcrun --show-sdk-path)" "$ROOT/tools/tis_register.c" \
+      -o /tmp/tisreg -framework Carbon 2>/dev/null
+if [ -x /tmp/tisreg ]; then
+  /tmp/tisreg "$DEST" --enable 2>&1 | tail -4
+else
+  echo "    ⚠ 未能编译 tis_register，跳过 TIS 重注册（仍建议注销重登）"
+fi
+
 echo "安装完成：$DEST"
 echo
-echo "接下来两步："
-echo "  1) 注销并重新登录（输入法列表只在登录时刷新）"
-echo "  2) 系统设置 › 键盘 › 输入法 › 编辑… › + › 中文（简体） › 选中 SimpleFly"
+echo "已尝试免登刷新，通常无需注销即可在菜单栏切换 SimpleFly。"
+echo "若菜单栏仍显示灰色 / 切不过去：注销并重新登录一次（IMK 会话彻底重置），基本可解。"
 echo
 echo "想换码表（不重新构建 app）就把码表放到："
 echo "  ~/Library/Application Support/SimpleFly/simplefly.dict"

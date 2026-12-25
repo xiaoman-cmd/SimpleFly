@@ -2,7 +2,7 @@
  * make_icon.m —— 生成输入法图标。
  *
  * 两个产出：
- *   1. resources/SimpleFly.pdf   22x16 pt 矢量 PDF —— 输入法在**菜单栏 / 输入源列表**里的图标
+ *   1. resources/SimpleFlySeal.pdf   22x16 pt 矢量 PDF —— 输入法在**菜单栏 / 输入源列表**里的图标
  *   2. resources/SimpleFly.icns  应用图标（16→1024）—— Finder / 系统设置里那个方块，
  *      **同时也是「系统设置 → 键盘 → 输入法」列表在拿不到模式图标时的兜底**
  *
@@ -61,8 +61,11 @@
  *         -framework Foundation -framework CoreGraphics -framework CoreText -framework ImageIO \
  *         tools/make_icon.m -o build/make_icon
  *
+ * 默认字形（0.8.2 起）：小篆「飛」B 版（全形撑宽的手绘骨架），见下方 seal_* 代码；
+ * 传 `-t 汉字` 才走字体字形（旧行为，可做对照）。
+ *
  * 用法：
- *   make_icon -o resources/SimpleFly.pdf --icns resources/SimpleFly.icns   # 两个图标一起出
+ *   make_icon -o resources/SimpleFlySeal.pdf --icns resources/SimpleFly.icns   # 两个图标一起出
  *   make_icon -t 鹤 --pad 1.2 --hex 3C3489                                 # 调字/留白/底色
  *   make_icon --solid                                                     # 旧的不挖空画法（对照用）
  *   make_icon --style glyph                                               # 不要底板，只画字形
@@ -171,18 +174,202 @@ static void draw_plate_and_glyph(CGContextRef ctx, CGRect canvas, double radius,
     CGPathRelease(plate);
 }
 
+
+/* ===================== 小篆「飛」· B 版（全形撑宽） =====================
+ *
+ * 0.8.2 起默认字形不再是字体里的「飞」，而是手绘的小篆「飛」骨架：
+ * 依《说文》小篆字形（中竖为身、顶为鸟首弯喙、右翼梳齿五羽、左翼三垂羽）
+ * 量取后转成归一化贝塞尔骨架 + 圆头描边取并集。方案 B = 全形不删笔，
+ * 横向撑到 12.8×14 pt（原篆纵横比 0.65 → 0.914），笔画 0.68 pt：
+ * 22×16 面板填得最满、全形里小字号最清楚的一版（A 原比例太窄，C 减笔太简）。
+ *
+ * 为什么用并集而不是把各笔画直接丢进 even-odd 路径：笔画在翼脊处会相交，
+ * 相交处穿越次数是 2 → even-odd 会把它填回底色，挖空字里出现小实心疙瘩。
+ * CGPathCreateCopyByUnioningPath 是 macOS 13+，低版本降级为简单叠放（交点
+ * 可能有针尖大小的瑕疵，但字形仍在）；本机/现代系统走并集路径。
+ *
+ * 图标输出共用同一骨架：
+ *   - 22×16 PDF：底板内缩 1 pt → 字形盒 12.8×14，lw 0.68
+ *   - 32×32 TIFF：全形，线宽下限 1.45 px 防发虚；16×16 TIFF：减笔 7 笔 + 1.05 px
+ *   - .icns 各尺寸：按内框等比缩放，≤32 px 帧改用减笔 7 笔 + 线宽下限 1.0 px
+ * 仍可用 `-t 汉字` 退回字体字形（对照用）。
+ */
+
+static CGMutablePathRef seal_P(void) { return CGPathCreateMutable(); }
+static void seal_M(CGMutablePathRef p, double u, double v) { CGPathMoveToPoint(p, NULL, u, v); }
+static void seal_L(CGMutablePathRef p, double u, double v) { CGPathAddLineToPoint(p, NULL, u, v); }
+static void seal_C(CGMutablePathRef p, double a, double b, double c, double d, double e, double f)
+{ CGPathAddCurveToPoint(p, NULL, a, b, c, d, e, f); }
+
+static CGMutablePathRef seal_stem_head(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.535, 0.000);
+    seal_L(p, 0.535, 0.820);
+    seal_C(p, 0.535, 0.925, 0.580, 0.995, 0.652, 0.995);
+    seal_C(p, 0.706, 0.995, 0.722, 0.950, 0.722, 0.880);
+    seal_L(p, 0.722, 0.835);
+    return p;
+}
+static CGMutablePathRef seal_ur_spine_bar3(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.722, 0.855);
+    seal_L(p, 0.722, 0.785);
+    seal_C(p, 0.722, 0.700, 0.738, 0.662, 0.790, 0.658);
+    seal_L(p, 0.965, 0.653);
+    return p;
+}
+static CGMutablePathRef seal_ur_bar1(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.722, 0.856);
+    seal_C(p, 0.800, 0.861, 0.900, 0.858, 0.960, 0.848);
+    return p;
+}
+static CGMutablePathRef seal_ur_bar2(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.726, 0.753);
+    seal_C(p, 0.800, 0.757, 0.890, 0.754, 0.948, 0.749);
+    return p;
+}
+static CGMutablePathRef seal_lr_spine_tail(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.535, 0.605);
+    seal_L(p, 0.640, 0.605);
+    seal_C(p, 0.705, 0.605, 0.735, 0.585, 0.735, 0.530);
+    seal_L(p, 0.735, 0.320);
+    seal_C(p, 0.735, 0.230, 0.790, 0.155, 0.880, 0.148);
+    seal_C(p, 0.925, 0.144, 0.960, 0.145, 0.988, 0.150);
+    return p;
+}
+static CGMutablePathRef seal_lr_bar4(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.735, 0.503);
+    seal_C(p, 0.800, 0.508, 0.890, 0.505, 0.958, 0.497);
+    return p;
+}
+static CGMutablePathRef seal_lr_bar5(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.735, 0.372);
+    seal_C(p, 0.800, 0.376, 0.890, 0.372, 0.958, 0.365);
+    return p;
+}
+static CGMutablePathRef seal_left_wing(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.535, 0.668);
+    seal_L(p, 0.420, 0.668);
+    seal_C(p, 0.350, 0.668, 0.305, 0.640, 0.302, 0.585);
+    seal_C(p, 0.300, 0.530, 0.300, 0.480, 0.298, 0.430);
+    seal_C(p, 0.296, 0.310, 0.262, 0.220, 0.190, 0.178);
+    seal_C(p, 0.140, 0.152, 0.080, 0.152, 0.020, 0.160);
+    return p;
+}
+static CGMutablePathRef seal_left_feather1(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.302, 0.548);
+    seal_C(p, 0.255, 0.520, 0.160, 0.478, 0.012, 0.443);
+    return p;
+}
+static CGMutablePathRef seal_left_feather2(void)
+{
+    CGMutablePathRef p = seal_P();
+    seal_M(p, 0.299, 0.436);
+    seal_C(p, 0.250, 0.410, 0.150, 0.365, 0.020, 0.332);
+    return p;
+}
+
+static CGPathRef seal_union_add(CGPathRef acc, CGPathRef next)
+{
+    if (@available(macOS 13.0, *)) {
+        CGPathRef u = CGPathCreateCopyByUnioningPath(acc, next, false);
+        if (u) return u;
+    }
+    CGMutablePathRef m = CGPathCreateMutable();
+    CGPathAddPath(m, NULL, acc);
+    CGPathAddPath(m, NULL, next);
+    return m;
+}
+
+/* 归一化骨架 → 画布上的「笔画并集」（已变换 + 已描边）。
+ * full=1：B 版全形 10 笔；full=0：小尺寸减笔 7 笔（右翼 2+1、左翼 2，省去
+ * 最挤的第二羽 / 上短羽 / 下垂羽）——只给 ≤16 px 的位图档做光学补偿用。 */
+static CGPathRef seal_glyph_path(CGRect box, double lw, int full)
+{
+    CGMutablePathRef raw[10];
+    int n = 0;
+    raw[n++] = seal_stem_head();
+    raw[n++] = seal_ur_spine_bar3();
+    raw[n++] = seal_ur_bar1();
+    if (full) raw[n++] = seal_ur_bar2();
+    raw[n++] = seal_lr_spine_tail();
+    if (full) raw[n++] = seal_lr_bar4();
+    raw[n++] = seal_lr_bar5();
+    raw[n++] = seal_left_wing();
+    raw[n++] = seal_left_feather1();
+    if (full) raw[n++] = seal_left_feather2();
+
+    CGAffineTransform t = CGAffineTransformMake(box.size.width, 0, 0, box.size.height,
+                                                box.origin.x, box.origin.y);
+    CGPathRef acc = NULL;
+    for (int i = 0; i < n; i++) {
+        CGPathRef placed = CGPathCreateCopyByTransformingPath(raw[i], &t);
+        CGPathRelease(raw[i]);
+        CGPathRef stroked = CGPathCreateCopyByStrokingPath(placed, NULL, lw,
+                                                           kCGLineCapRound,
+                                                           kCGLineJoinRound, 8.0);
+        CGPathRelease(placed);
+        if (!stroked) continue;
+        if (!acc) acc = CGPathRetain(stroked);
+        else {
+            CGPathRef u = seal_union_add(acc, stroked);
+            CGPathRelease(acc);
+            acc = u;
+        }
+        CGPathRelease(stroked);
+    }
+    return acc;
+}
+
+/* 在 inner 内等比撑满（保持 B 版 12.8:14 比例），返回并集路径。
+ * minLw 是最小线宽（与 inner 同单位）：位图小尺寸上防止 0.6pt 级细线被抗锯齿抹淡。 */
+static CGPathRef fitted_seal_glyph(CGRect inner, double minLw, int full,
+                                   CGRect *inkOut, double *lwOut)
+{
+    double h = inner.size.height;
+    double w = h * (12.8 / 14.0);
+    if (w > inner.size.width) {
+        w = inner.size.width;
+        h = w * (14.0 / 12.8);
+    }
+    double x = inner.origin.x + (inner.size.width  - w) / 2.0;
+    double y = inner.origin.y + (inner.size.height - h) / 2.0;
+    double lw = 0.68 * h / 14.0;
+    if (lw < minLw) lw = minLw;
+    if (inkOut) *inkOut = CGRectMake(x, y, w, h);
+    if (lwOut)  *lwOut  = lw;
+    return seal_glyph_path(CGRectMake(x, y, w, h), lw, full);
+}
+
 struct IconOpts {
     const char *text;
     double W, H, pad, radius;
     double cr, cg, cb;
     BOOL noBG;
     BOOL knockout;
+    BOOL seal;              /* YES = 小篆「飛」B 版（默认）；NO = 走字体字形（-t 指定时） */
     const char *forceFont;
 };
 
 /* ---- 让 PDF 字节可复现：CGPDFContext 每次都会写当前时间 + 一个随机的 /ID ----
  *
- * 起因：`./build.sh` 之后 `git status` 永远显示 resources/SimpleFly.pdf 被改过，
+ * 起因：`./build.sh` 之后 `git status` 永远显示图标 PDF 被改过，
  * `git diff --stat` 报 `Bin 4153 -> 4155 bytes`，逐字节比却只有 60 个字节不同 ——
  * 两处时间戳（/CreationDate、/ModDate）与 /ID 的十六进制串。图标内容一模一样，
  * 但工作树每次都脏，很容易被当成「图标改动」提交上去（.tiff / .icns 重生成是字节
@@ -282,29 +469,32 @@ static BOOL normalize_pdf_metadata(NSString *path, CGRect expectBox,
 /* 22x16 pt 的输入法图标 PDF */
 static void build_pdf(NSString *outPath, struct IconOpts o)
 {
-    NSString *text = @(o.text);
-    if (text.length == 0) die(@"-t 不能为空");
-    UniChar ch = (UniChar)[text characterAtIndex:0];
-
     char fname[64] = "";
     CGGlyph glyph = 0;
     CTFontRef font = NULL;
-    if (o.forceFont) {
-        font = CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL);
-        if (font && (!CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1) || glyph == 0)) {
-            CFRelease(font); font = NULL;
-        } else if (font) {
-            snprintf(fname, sizeof fname, "%s", o.forceFont);
+    if (!o.seal) {
+        NSString *text = @(o.text);
+        if (text.length == 0) die(@"-t 不能为空");
+        UniChar ch = (UniChar)[text characterAtIndex:0];
+        if (o.forceFont) {
+            font = CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL);
+            if (font && (!CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1) || glyph == 0)) {
+                CFRelease(font); font = NULL;
+            } else if (font) {
+                snprintf(fname, sizeof fname, "%s", o.forceFont);
+            }
         }
+        if (!font) font = pick_font(ch, &glyph, fname, sizeof fname);
+        if (!font) die([NSString stringWithFormat:@"候选字体里都没有「%@」的字形", text]);
     }
-    if (!font) font = pick_font(ch, &glyph, fname, sizeof fname);
-    if (!font) die([NSString stringWithFormat:@"候选字体里都没有「%@」的字形", text]);
 
     CGRect box = CGRectMake(0, 0, o.W, o.H);
     CGRect inner = CGRectMake(o.pad, o.pad, o.W - 2 * o.pad, o.H - 2 * o.pad);
 
-    CGRect ink = CGRectZero; double s = 0;
-    CGPathRef glyphPath = fitted_glyph(font, glyph, inner, &ink, &s);
+    CGRect ink = CGRectZero; double s = 0, sealLw = 0;
+    CGPathRef glyphPath = o.seal
+        ? fitted_seal_glyph(inner, 0.0, 1, &ink, &sealLw)
+        : fitted_glyph(font, glyph, inner, &ink, &s);
     if (!glyphPath) die(@"取字形轮廓失败（该字可能没有轮廓，如空格）");
 
     NSString *dir = [outPath stringByDeletingLastPathComponent];
@@ -328,8 +518,14 @@ static void build_pdf(NSString *outPath, struct IconOpts o)
     BOOL reproducible = normalize_pdf_metadata(outPath, box, &normDates, &normIds);
 
     NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:outPath error:NULL];
-    printf("字形      = %s（字体 %s）\n", o.text, fname);
-    printf("墨迹边界  = %.2f x %.2f (原始)  →  缩放 %.3f\n", ink.size.width, ink.size.height, s);
+    if (o.seal) {
+        printf("字形      = 小篆「飛」B 版（全形撑宽，矢量骨架）  线宽 %.2f pt\n", sealLw);
+        printf("字形盒    = %.2f x %.2f pt，原点 (%.2f, %.2f)\n",
+               ink.size.width, ink.size.height, ink.origin.x, ink.origin.y);
+    } else {
+        printf("字形      = %s（字体 %s）\n", o.text, fname);
+        printf("墨迹边界  = %.2f x %.2f (原始)  →  缩放 %.3f\n", ink.size.width, ink.size.height, s);
+    }
     printf("画布      = %.1f x %.1f pt  留白 %.1f  圆角 %.1f\n", o.W, o.H, o.pad, o.radius);
     printf("画法      = %s\n", o.noBG ? "无底板" : (o.knockout ? "底板 + 字形挖空（模板图安全）"
                                                                   : "底板 + 不透明字形（仅彩色场合）"));
@@ -342,7 +538,7 @@ static void build_pdf(NSString *outPath, struct IconOpts o)
         printf("元数据    = ⚠ 归一化后回读校验未通过，已还原原始 PDF（图标本身不受影响）\n");
 
     CGPathRelease(glyphPath);
-    CFRelease(font);
+    if (font) CFRelease(font);
 }
 
 /* ---- 应用图标：macOS 风格圆角方块，导出 .icns ---- */
@@ -356,17 +552,18 @@ static const struct { int px; const char *name; } ICNS_SIZES[] = {
 
 static void build_icns(NSString *outPath, struct IconOpts o)
 {
-    NSString *text = @(o.text);
-    UniChar ch = (UniChar)[text characterAtIndex:0];
-
     char fname[64] = "";
     CGGlyph glyph = 0;
-    CTFontRef font = o.forceFont
-        ? CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL)
-        : pick_font(ch, &glyph, fname, sizeof fname);
-    if (!font) die(@"应用图标：取不到字体");
-    if (o.forceFont) CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1);
-    if (glyph == 0) die(@"应用图标：取不到字形");
+    CTFontRef font = NULL;
+    if (!o.seal) {
+        UniChar ch = (UniChar)[@(o.text) characterAtIndex:0];
+        font = o.forceFont
+            ? CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL)
+            : pick_font(ch, &glyph, fname, sizeof fname);
+        if (!font) die(@"应用图标：取不到字体");
+        if (o.forceFont) CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1);
+        if (glyph == 0) die(@"应用图标：取不到字形");
+    }
 
     NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
                      [NSString stringWithFormat:@"sf_icon_%d.iconset", getpid()]];
@@ -393,7 +590,9 @@ static void build_icns(NSString *outPath, struct IconOpts o)
         CGRect inner = CGRectInset(plateR, plateR.size.width * 0.20,
                                             plateR.size.height * 0.20);
         CGRect ink = CGRectZero; double sc = 0;
-        CGPathRef gp = fitted_glyph(font, glyph, inner, &ink, &sc);
+        CGPathRef gp = o.seal
+            ? fitted_seal_glyph(inner, S <= 32 ? 1.0 : 0.0, S <= 32 ? 0 : 1, &ink, &sc)
+            : fitted_glyph(font, glyph, inner, &ink, &sc);
         if (!gp) die(@"应用图标：轮廓失败");
 
         CGPathRef plateShape = CGPathCreateWithRoundedRect(plateR, radius, radius, NULL);
@@ -434,7 +633,7 @@ static void build_icns(NSString *outPath, struct IconOpts o)
     NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:outPath error:NULL];
     printf("ICNS      = %s (%llu bytes, 16→1024)\n", outPath.UTF8String,
            (unsigned long long)[attr fileSize]);
-    CFRelease(font);
+    if (font) CFRelease(font);
 }
 
 /* ---- 模式图标 TIFF：严格照 Apple 自家输入法的规格 ----
@@ -449,21 +648,22 @@ static void build_icns(NSString *outPath, struct IconOpts o)
  *     黑墨 + alpha（模板图）；整幅圆角方形底板 + 挖空字形（连底板带字满幅、
  *     只留极小内边距）；菜单栏与设置列表共用这一个文件。
  *
- *   所以这里按同样规格出 SimpleFly.tiff，三个 tsInputMode*IconFileKey 全指向它。
+ *   所以这里按同样规格出 SimpleFlySeal.tiff，三个 tsInputMode*IconFileKey 全指向它。
  */
 static void build_tiff(NSString *outPath, struct IconOpts o)
 {
-    NSString *text = @(o.text);
-    UniChar ch = (UniChar)[text characterAtIndex:0];
-
     char fname[64] = "";
     CGGlyph glyph = 0;
-    CTFontRef font = o.forceFont
-        ? CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL)
-        : pick_font(ch, &glyph, fname, sizeof fname);
-    if (!font) die(@"模式图标 TIFF：取不到字体");
-    if (o.forceFont) CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1);
-    if (glyph == 0) die(@"模式图标 TIFF：取不到字形");
+    CTFontRef font = NULL;
+    if (!o.seal) {
+        UniChar ch = (UniChar)[@(o.text) characterAtIndex:0];
+        font = o.forceFont
+            ? CTFontCreateWithName((__bridge CFStringRef)@(o.forceFont), 100.0, NULL)
+            : pick_font(ch, &glyph, fname, sizeof fname);
+        if (!font) die(@"模式图标 TIFF：取不到字体");
+        if (o.forceFont) CTFontGetGlyphsForCharacters(font, &ch, &glyph, 1);
+        if (glyph == 0) die(@"模式图标 TIFF：取不到字形");
+    }
 
         /* pinyin.tiff 实测：底板**满幅**（角上靠圆角收边，不留 inset —— 留 0.5px
          * 内缩会让整行像素只盖一半，alpha 恒 128，模板渲染成半透明灰边） */
@@ -487,7 +687,10 @@ static void build_tiff(NSString *outPath, struct IconOpts o)
         /* 字形在底板内留 ~1.2pt 视觉边距（拼的字面约占底板 85%） */
         CGRect inner = CGRectInset(plateR, 1.2 * k, 1.2 * k);
         CGRect ink = CGRectZero; double sc = 0;
-        CGPathRef gp = fitted_glyph(font, glyph, inner, &ink, &sc);
+        CGPathRef gp = o.seal
+            ? (S <= 16 ? fitted_seal_glyph(inner, 1.05, 0, &ink, &sc)
+                       : fitted_seal_glyph(inner, 1.45, 1, &ink, &sc))
+            : fitted_glyph(font, glyph, inner, &ink, &sc);
         if (!gp) { CGContextRelease(ctx); die(@"模式图标 TIFF：轮廓失败"); }
 
         /* 模板图：颜色无所谓，统一画黑；底板 + 字形 even-odd 挖空 */
@@ -518,7 +721,7 @@ static void build_tiff(NSString *outPath, struct IconOpts o)
     }
     if (!CGImageDestinationFinalize(d)) die(@"写 TIFF 失败");
     CFRelease(d);
-    CFRelease(font);
+    if (font) CFRelease(font);
 
     NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:outPath error:NULL];
     printf("TIFF      = %s (%llu bytes, 16x16@72dpi + 32x32@144dpi)\n", outPath.UTF8String,
@@ -531,9 +734,9 @@ int main(int argc, const char *argv[])
         struct IconOpts o = {
             .text = "飞", .W = 22.0, .H = 16.0, .pad = 1.0, .radius = 3.6,
             .cr = 0x3C / 255.0, .cg = 0x34 / 255.0, .cb = 0x89 / 255.0,   /* 靛蓝 */
-            .noBG = NO, .knockout = YES, .forceFont = NULL,
+            .noBG = NO, .knockout = YES, .seal = YES, .forceFont = NULL,
         };
-        NSString *outPath  = @"resources/SimpleFly.pdf";
+        NSString *outPath  = @"resources/SimpleFlySeal.pdf";
         NSString *icnsPath = nil;
         NSString *tiffPath = nil;
 
@@ -541,7 +744,7 @@ int main(int argc, const char *argv[])
             if (!strcmp(argv[i], "-o") && i + 1 < argc)        outPath  = @(argv[++i]);
             else if (!strcmp(argv[i], "--icns") && i + 1 < argc) icnsPath = @(argv[++i]);
             else if (!strcmp(argv[i], "--tiff") && i + 1 < argc) tiffPath = @(argv[++i]);
-            else if (!strcmp(argv[i], "-t") && i + 1 < argc)   o.text   = argv[++i];
+            else if (!strcmp(argv[i], "-t") && i + 1 < argc) { o.text   = argv[++i]; o.seal = NO; }
             else if (!strcmp(argv[i], "--font") && i + 1 < argc) o.forceFont = argv[++i];
             else if (!strcmp(argv[i], "--w") && i + 1 < argc)  o.W      = atof(argv[++i]);
             else if (!strcmp(argv[i], "--h") && i + 1 < argc)  o.H      = atof(argv[++i]);
@@ -565,6 +768,7 @@ int main(int argc, const char *argv[])
             } else {
                 fprintf(stderr,
                     "用法: make_icon [-o 输出.pdf] [--icns 输出.icns] [--tiff 输出.tiff] [-t 汉字] [--font 字体名]\n"
+                    "  默认画小篆「飛」B 版（全形撑宽）；-t 指定汉字则改用字体字形\n"
                     "                 [--hex RRGGBB] [--style plate|glyph] [--solid|--knockout]\n"
                     "                 [--w 宽pt] [--h 高pt] [--pad 留白pt] [--radius 圆角pt]\n"
                     "\n"
